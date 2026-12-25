@@ -8,7 +8,7 @@ const sans = Bricolage_Grotesque({ variable: "--font-bricolage", subsets: ["lati
 const mono = Martian_Mono({ variable: "--font-martian", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: `${site.name} · ${site.headline}`, template: `%s · ${site.name}` },
+  title: site.name,
   description: site.description,
 };
 

@@ -23,7 +23,7 @@ export function Slider({ label, min, max, step = 1, unit, value, initial, onChan
   const track = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; active: boolean } | null>(null);
-  const text = unit === "×" ? `${value.toFixed(2)}×` : `${value}%`;
+  const text = unit === "×" ? `${value.toFixed(2)}×` : `${Math.round(value)}%`;
 
   const setFrom = (clientX: number) => {
     const box = track.current!.getBoundingClientRect();

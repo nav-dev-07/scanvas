@@ -58,8 +58,10 @@ export type Code = {
 };
 
 export const INK = "#0a0b21";
-export const PAPER = "#ffffff";
+/** Light grey behind the code, and for its light dots so the two blend. */
+export const PAPER = "#ebecef";
 const INK_LUMA = 0.05;
+const PAPER_LUMA = 0.925;
 /** Blank modules around the code. Scanners need four. */
 export const QUIET = 4;
 const DOT = 0.43;
@@ -183,7 +185,7 @@ function pictureLayer(picture: Picture, s: Settings, size: number) {
 
 /** Average brightness (0-1) of the picture under every module. */
 function lumaUnder(layer: HTMLCanvasElement | null, opacity: number, count: number) {
-  const luma = new Float32Array(count * count).fill(1);
+  const luma = new Float32Array(count * count).fill(PAPER_LUMA);
   if (!layer) return luma;
   const cell = 6;
   const size = count * cell;
@@ -222,7 +224,7 @@ function dotOpacity(code: Code, luma: Float32Array, s: Settings) {
       dots++;
       const i = r * n + c;
       const dark = code.isDark(r, c);
-      const contrast = Math.abs(luma[i] - (dark ? INK_LUMA : 1));
+      const contrast = Math.abs(luma[i] - (dark ? INK_LUMA : PAPER_LUMA));
       const alreadyReads = dark ? luma[i] < 0.35 : luma[i] > 0.65;
       const focus = focusAt((c + 0.5) / n, (r + 0.5) / n, s);
       let a = (s.bgOpacity + (s.focusOpacity - s.bgOpacity) * focus) / 100;
@@ -265,9 +267,14 @@ export type DrawOptions = {
   format: Format;
   /** Seconds into the build-up animation; leave out for the finished code. */
   build?: number;
+  /** Modules that differ from this older code flip over; `t` is seconds since the change. */
+  flip?: { from: Code; t: number };
   /** Reuses the picture layer between draws of the same canvas. */
   cache?: LayerCache;
 };
+
+/** Length of the flip after the link changes, in seconds. */
+export const FLIP_TIME = 0.65;
 
 /** Draws the whole code and returns the share of dots at risk (0-1). */
 export function drawCode(canvas: HTMLCanvasElement, o: DrawOptions) {
@@ -307,13 +314,25 @@ export function drawCode(canvas: HTMLCanvasElement, o: DrawOptions) {
       if (t <= 0) continue;
       const x = pad + c * m;
       const y = pad + r * m - (1 - t) * m * 3;
-      ctx.fillStyle = code.isDark(r, c) ? INK : PAPER;
+      let dark = code.isDark(r, c);
+      let grown = 1;
+      if (o.flip && kind !== "timing") {
+        // A code of another size has no matching modules, so all of its dots flip.
+        const { from } = o.flip;
+        const before = from.count === n ? from.isDark(r, c) : !dark;
+        if (before !== dark) {
+          const turn = clamp((o.flip.t - hash(r, c) * 0.3) / (FLIP_TIME - 0.3), 0, 1);
+          grown = Math.abs(Math.cos(turn * Math.PI));
+          if (turn < 0.5) dark = before;
+        }
+      }
+      ctx.fillStyle = dark ? INK : PAPER;
       ctx.globalAlpha = opacity[r * n + c] * t;
       if (kind === "timing") {
         ctx.fillRect(x, y, m + 0.3, m + 0.3);
       } else {
         ctx.beginPath();
-        ctx.arc(x + m / 2, y + m / 2, (m * DOT) / 2, 0, Math.PI * 2);
+        ctx.arc(x + m / 2, y + m / 2, (m * DOT * grown) / 2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -386,12 +405,23 @@ export function drawOutline(
   ctx.fill();
   // A pale halo keeps the line visible on any picture.
   ctx.globalAlpha = 1;
-  ctx.strokeStyle = PAPER;
+  ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 7.5 * u;
   ctx.stroke();
   ctx.strokeStyle = colour;
   ctx.lineWidth = 4 * u;
   ctx.stroke();
+  // Handles for resizing, once the outline has drawn itself in.
+  if (reveal >= 1) {
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ffffff";
+    for (const [x, y] of [[cx + rx, cy], [cx - rx, cy], [cx, cy + ry], [cx, cy - ry]]) {
+      ctx.beginPath();
+      ctx.roundRect(x - 10 * u, y - 10 * u, 20 * u, 20 * u, 6 * u);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 

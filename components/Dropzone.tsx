@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { Picture } from "@/lib/qr";
 import { Icon } from "./Icon";
 
@@ -30,7 +30,15 @@ async function readPicture(url: string): Promise<Picture> {
   };
 }
 
-export function Dropzone({ onPicture }: { onPicture: (picture: Picture | null) => void }) {
+export type DropzoneHandle = { load: (file: File | undefined) => void };
+
+type Props = {
+  onPicture: (picture: Picture | null) => void;
+  /** Lets the preview hand over files dropped on it. */
+  ref?: Ref<DropzoneHandle>;
+};
+
+export function Dropzone({ onPicture, ref }: Props) {
   const [file, setFile] = useState<FileState | null>(null);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -72,6 +80,8 @@ export function Dropzone({ onPicture }: { onPicture: (picture: Picture | null) =
       setFile({ ...base, info: "This image can’t be opened", status: "error" });
     }
   };
+
+  useImperativeHandle(ref, () => ({ load }));
 
   const state = file ? `has-file ${file.status}` : "";
   return (

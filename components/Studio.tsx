@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { clamp, easeOut, prefersReducedMotion, scramble } from "@/lib/motion";
+import { easeOut, prefersReducedMotion, scramble } from "@/lib/motion";
 import {
-  DEFAULTS, QUIET, drawCode, drawOutline, encode, exportSize, normalizePayload, scanCheck,
+  DEFAULTS, FLIP_TIME, drawCode, drawOutline, encode, exportSize, normalizePayload, scanCheck,
   type Code, type FocusShape, type Format, type LayerCache, type Picture, type Settings,
 } from "@/lib/qr";
-import { Dropzone } from "./Dropzone";
+import { Dropzone, type DropzoneHandle } from "./Dropzone";
 import { Icon } from "./Icon";
 import { Segmented } from "./Segmented";
 import { Slider } from "./Slider";
+import { usePreviewGestures } from "./usePreviewGestures";
 
 type NumberKey = Exclude<keyof Settings, "focusShape">;
 type Control = [key: NumberKey, label: string, min: number, max: number, step?: number];
@@ -62,12 +63,16 @@ export function Studio() {
   const [tab, setTab] = useState<"image" | "subject">("image");
   const [status, setStatus] = useState<Status>(GOOD);
   const [intro, setIntro] = useState<"waiting" | "building" | "done">("waiting");
-  const [tag, setTag] = useState(false);
+  const [tag, setTag] = useState({ text: "Your image goes here", on: false });
+  const [fileOver, setFileOver] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const downloadLabel = useRef<HTMLSpanElement>(null);
   const [downloaded, setDownloaded] = useState(false);
   const cache = useRef<LayerCache>({});
-  const dragging = useRef(false);
+  const card = useRef<HTMLDivElement>(null);
+  const dropzone = useRef<DropzoneHandle>(null);
+  const drawn = useRef<Code | null>(null);
+  const flip = useRef<{ from: Code; start: number } | null>(null);
 
   const payload = normalizePayload(link);
   const code = useMemo(() => encode(payload), [payload]);
@@ -86,14 +91,14 @@ export function Studio() {
     const frame = requestAnimationFrame(() => {
       const build = !seen && !prefersReducedMotion();
       setIntro(build ? "building" : "done");
-      if (!seen && !build) setTag(true);
+      if (!seen && !build) setTag((t) => ({ ...t, on: true }));
     });
     return () => cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {
-    if (!tag) return;
-    const timer = setTimeout(() => setTag(false), 3200);
+    if (!tag.on) return;
+    const timer = setTimeout(() => setTag((t) => ({ ...t, on: false })), 3200);
     return () => clearTimeout(timer);
   }, [tag]);
 
@@ -107,7 +112,7 @@ export function Studio() {
       if (build < 2.6) frame = requestAnimationFrame(step);
       else {
         setIntro("done");
-        setTag(true);
+        setTag((t) => ({ ...t, on: true }));
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -117,11 +122,22 @@ export function Studio() {
   useEffect(() => {
     if (intro !== "done" || !code) return;
     let stale = false;
-    const frame = requestAnimationFrame(() => {
-      const risk = drawCode(canvas.current!, { code, settings, picture, size: PREVIEW, format, cache: cache.current });
+    if (drawn.current && drawn.current !== code && !prefersReducedMotion())
+      flip.current = { from: drawn.current, start: performance.now() };
+    drawn.current = code;
+    const draw = () => {
+      const f = flip.current;
+      const t = f ? Math.max(0, (performance.now() - f.start) / 1000) : 0;
+      if (t >= FLIP_TIME) flip.current = null;
+      const risk = drawCode(canvas.current!, {
+        code, settings, picture, size: PREVIEW, format, cache: cache.current,
+        flip: flip.current ? { from: flip.current.from, t } : undefined,
+      });
       if (showOutline) drawOutline(canvas.current!, code, settings, ACCENT);
-      setStatus(estimate(risk, code));
-    });
+      if (flip.current) frame = requestAnimationFrame(draw);
+      return risk;
+    };
+    let frame = requestAnimationFrame(() => setStatus(estimate(draw(), code)));
     const timer = setTimeout(async () => {
       const result = await scanCheck({ code, settings, picture }, payload);
       if (stale || !result) return;
@@ -145,19 +161,41 @@ export function Studio() {
     );
   const skipIntro = () => {
     if (intro !== "done") setIntro("done");
-    if (tag) setTag(false);
+    if (tag.on) setTag((t) => ({ ...t, on: false }));
   };
 
-  const moveSubject = (e: React.PointerEvent) => {
-    if (!code) return;
-    const box = canvas.current!.getBoundingClientRect();
-    const quiet = QUIET / (code.count + QUIET * 2);
-    const place = (t: number) =>
-      clamp(Math.round(((t - quiet) / (1 - quiet * 2) - 0.5) * 100), -50, 50);
-    set({
-      focusX: place((e.clientX - box.left) / box.width),
-      focusY: place((e.clientY - box.top) / box.height),
-    });
+  const gestures = usePreviewGestures({
+    canvas,
+    code,
+    settings,
+    hasPicture: !!picture,
+    showOutline,
+    change: (patch) => setSettings((s) => ({ ...s, ...patch(s) })),
+  });
+
+  /** The card leans towards the mouse, but lies flat while you edit or reach for the outline. */
+  const lean = (e: React.PointerEvent | null) => {
+    const { dataset } = canvas.current!;
+    const onCard = e?.target === canvas.current;
+    const flat =
+      !e || e.pointerType !== "mouse" || prefersReducedMotion() ||
+      "held" in dataset || (onCard && dataset.near === "true");
+    const style = card.current!.style;
+    let x = 0, y = 0;
+    if (!flat) {
+      const box = e.currentTarget.getBoundingClientRect();
+      x = ((e.clientX - box.left) / box.width) * 2 - 1;
+      y = ((e.clientY - box.top) / box.height) * 2 - 1;
+    }
+    style.setProperty("--lean-x", x.toFixed(3));
+    style.setProperty("--lean-y", y.toFixed(3));
+  };
+
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes("Files");
+  const dragFile = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    setFileOver(true);
   };
 
   const download = () => {
@@ -239,33 +277,51 @@ export function Studio() {
         </span>
       </section>
 
-      <section className="stage" aria-label="Preview">
+      <section
+        className={fileOver ? "stage file-over" : "stage"}
+        aria-label="Preview"
+        onPointerMove={lean}
+        onPointerDown={lean}
+        onPointerLeave={() => lean(null)}
+        onDragEnter={dragFile}
+        onDragOver={dragFile}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileOver(false);
+        }}
+        onDrop={(e) => {
+          if (!hasFiles(e)) return;
+          e.preventDefault();
+          setFileOver(false);
+          skipIntro();
+          setTab("image"); // where the file's name, or what went wrong, is shown
+          dropzone.current!.load(e.dataTransfer.files[0]);
+        }}
+      >
         <div className="stage-head mono">
           <div className={`status ${shown.level}`} role="status" title={shown.detail}>
             {shown.text}
           </div>
         </div>
         <div className="canvas-wrap">
-          <canvas
-            ref={canvas}
-            width={PREVIEW}
-            height={PREVIEW}
-            role="img"
-            aria-label={`QR code for ${payload}`}
-            className={`${format === "stamp" ? "stamp" : ""} ${hasArea ? "draggable" : ""} ${code ? "" : "invalid"}`}
-            onPointerDown={(e) => {
-              skipIntro();
-              if (!hasArea || e.button !== 0) return;
-              dragging.current = true;
-              e.currentTarget.setPointerCapture(e.pointerId);
-              moveSubject(e);
-            }}
-            onPointerMove={(e) => dragging.current && moveSubject(e)}
-            onPointerUp={() => (dragging.current = false)}
-            onPointerCancel={() => (dragging.current = false)}
-          />
-          <span className={tag && !picture ? "intro-tag mono on" : "intro-tag mono"} aria-hidden="true">
-            Your image goes here
+          <div className="code-box">
+            <div ref={card} className="code-lean">
+              <canvas
+                ref={canvas}
+                width={PREVIEW}
+                height={PREVIEW}
+                role="img"
+                aria-label={`QR code for ${payload}`}
+                className={`${format === "stamp" ? "stamp" : ""} ${hasArea || picture ? "draggable" : ""} ${code ? "" : "invalid"}`}
+                {...gestures}
+                onPointerDown={(e) => {
+                  skipIntro();
+                  gestures.onPointerDown(e);
+                }}
+              />
+            </div>
+          </div>
+          <span className={tag.on || fileOver ? "intro-tag mono on" : "intro-tag mono"} aria-hidden="true">
+            {fileOver ? "Drop it" : tag.text}
           </span>
         </div>
       </section>
@@ -274,10 +330,14 @@ export function Studio() {
         <Segmented label="Settings" options={[...TABS]} value={tab} onChange={setTab} />
         <div className="tune-body" hidden={tab !== "image"}>
           <Dropzone
+            ref={dropzone}
             onPicture={(p) => {
               skipIntro();
               setPicture(p);
-              if (p) pop();
+              if (!p) return;
+              pop();
+              const touch = window.matchMedia("(pointer: coarse)").matches;
+              setTag({ text: `Drag to move · ${touch ? "pinch" : "scroll"} to zoom`, on: true });
             }}
           />
           {PICTURE.map(sliders)}
@@ -285,7 +345,7 @@ export function Studio() {
         <div className="tune-body" hidden={tab !== "subject"}>
           <p className="muted hint">
             Mark what matters most in your image. The dots go lighter there so it shows through.{" "}
-            <span>Drag the outline on the preview to move it.</span>
+            <span>Drag the outline on the preview to move it, or its handles to resize it.</span>
           </p>
           <p className="group">Area</p>
           <Segmented<FocusShape>

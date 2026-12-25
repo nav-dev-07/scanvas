@@ -13,6 +13,7 @@ function read(el: Element | null, x: number): { state: State; frame?: HTMLElemen
   if (el.closest("[data-art]")) return { state: "hide" }; // the gallery shows its "View" label
   if (el.closest(".track, .reset:disabled")) return { state: "slide" };
   if (el.closest("input.text")) return { state: "text" };
+  if (el.matches('canvas.draggable:is([data-grip="n"], [data-grip="e"], [data-grip="s"], [data-grip="w"])')) return { state: "link" };
   if (el.closest("canvas.draggable")) return { state: "grab" };
   if (el.closest("button:disabled, .switch.off")) return { state: "no" };
   if (el.closest(".stamp-card.front")) return { state: "base" };

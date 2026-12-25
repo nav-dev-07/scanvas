@@ -7,7 +7,6 @@ import { Studio } from "@/components/Studio";
 import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
-  title: "Studio",
   description:
     "Put any image inside a QR code that still scans. Add a picture, mark the subject and download a PNG. Free, and nothing leaves your browser.",
 };

@@ -196,15 +196,11 @@ button { cursor: pointer; }
 .link-bar label { font-weight: 700; }
 .density { white-space: nowrap; font-size: 13px; }
 
-/* The code hangs in front of an evening sky, with the dotted wall from the home page. */
+/* The same pale blue as the image drop area. */
 .studio .stage {
   grid-area: stage; position: relative; display: flex; flex-direction: column; overflow: hidden;
-  border-radius: 20px;
-  background:
-    radial-gradient(circle at 50% 112%, #a8e7ff 0, #8ad0ff 26%, transparent 58%),
-    linear-gradient(#958fd0, #8fabee 48%, #80c3ff);
+  border-radius: 20px; background: var(--field);
 }
-.stage::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, rgb(255 255 255 / 0.34) 2.6px, transparent 3.2px) 50% 50% / 26px 26px; mask-image: radial-gradient(circle at 50% 45%, transparent 25%, #000 85%); }
 .tune { grid-area: tune; display: flex; flex-direction: column; min-height: 0; padding: 14px 14px 0; }
 .tune-body {
   flex: 1; min-height: 0; overflow: auto; margin: 0 -8px; padding: 14px 8px 18px; animation: rise 0.45s var(--ease);
@@ -311,10 +307,16 @@ button { cursor: pointer; }
 .status.good { visibility: hidden; }
 @keyframes pulse { from { box-shadow: 0 0 0 0 currentColor; } to { box-shadow: 0 0 0 7px transparent; } }
 .canvas-wrap { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; padding: 0 24px 28px; container-type: size; }
-.canvas-wrap canvas { width: min(100cqw, 100cqh, 860px); aspect-ratio: 1; border-radius: 22px; background: #fff; box-shadow: 0 24px 60px rgb(16 27 90 / 0.32); transition: opacity 0.3s; }
+.code-box { width: min(100cqw, 100cqh, 860px); aspect-ratio: 1; perspective: 1200px; }
+/* --lean-x and --lean-y run from -1 to 1 with the mouse. */
+.code-lean { --lean-x: 0; --lean-y: 0; height: 100%; transform: rotateX(calc(var(--lean-y) * -5deg)) rotateY(calc(var(--lean-x) * 5deg)); transition: transform 0.3s var(--ease); }
+.canvas-wrap canvas { display: block; width: 100%; height: 100%; border-radius: 22px; background: #fff; box-shadow: calc(var(--lean-x) * -18px) calc(24px - var(--lean-y) * 14px) 60px rgb(16 27 90 / 0.32); transition: opacity 0.3s, box-shadow 0.3s var(--ease), outline-color 0.2s, scale 0.45s var(--spring); outline: 4px solid transparent; outline-offset: 5px; }
+.stage.file-over .code-lean canvas { outline-color: var(--accent); scale: 1.015; }
 .canvas-wrap canvas.stamp { background: none; border-radius: 0; box-shadow: none; filter: drop-shadow(0 16px 26px rgb(16 27 90 / 0.3)); }
 .canvas-wrap canvas.draggable { cursor: grab; touch-action: none; }
 .canvas-wrap canvas.draggable:active { cursor: grabbing; }
+.canvas-wrap canvas.draggable:is([data-grip="e"], [data-grip="w"]) { cursor: ew-resize; }
+.canvas-wrap canvas.draggable:is([data-grip="n"], [data-grip="s"]) { cursor: ns-resize; }
 .canvas-wrap canvas.invalid { opacity: 0.15; }
 .intro-tag { position: absolute; left: 50%; top: 50%; padding: 8px 14px; border-radius: 10px; background: var(--ink); color: var(--panel); white-space: nowrap; pointer-events: none; opacity: 0; transform: translate(-50%, calc(-50% + 6px)); transition: opacity 0.45s, transform 0.6s var(--ease); }
 .intro-tag.on { opacity: 1; transform: translate(-50%, -50%); }
